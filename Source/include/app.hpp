@@ -4,7 +4,7 @@
 #include "resource.h"
 
 namespace wm {
-inline constexpr wchar_t versionTitle[] = L"Window Magnet v1.0.2";
+inline constexpr wchar_t versionTitle[] = L"Window Magnet v1.0.4";
 
 class App {
 public:

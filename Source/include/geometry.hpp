@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -19,6 +20,10 @@ struct Surface {
     Kind kind;
     unsigned edges = all;
 };
+struct Guide {
+    std::uintptr_t id{};
+    Kind kind{};
+};
 struct MagnetOptions {
     int range = 15;
     int attraction = 75;
@@ -27,6 +32,9 @@ struct MagnetOptions {
     bool outer = true;
     bool inner = false;
     bool corners = false;
+    bool disableRepulsion = false;
+
+    int effectiveRepulsion() const { return disableRepulsion ? 0 : repulsion; }
 };
 
 int distance(int range, int percent);
@@ -43,6 +51,7 @@ public:
     void reset(Rect raw);
     Rect update(Rect raw, unsigned sizing, const MagnetOptions& options,
                 std::span<const Surface> surfaces, bool bypass = false);
+    std::array<Guide, 2> guides() const;
 private:
     struct Boundary {
         std::uintptr_t owner{};

@@ -84,7 +84,7 @@ void Magnet::reset(Rect raw) {
 Rect Magnet::update(Rect raw, unsigned sizing, const MagnetOptions& options,
                     std::span<const Surface> surfaces, bool bypass) {
     const int attraction = distance(options.range, options.attraction);
-    const int repulsion = distance(options.range, options.repulsion);
+    const int repulsion = distance(options.range, options.effectiveRepulsion());
     if (bypass || (!attraction && !repulsion)) {
         reset(raw);
         return raw;
@@ -149,6 +149,11 @@ Rect Magnet::update(Rect raw, unsigned sizing, const MagnetOptions& options,
         }
     }
 
+    if (options.disableRepulsion) {
+        for (auto& lock : locks_) if (lock.candidate.repel) lock = {};
+        for (auto& lock : suppressed_) if (lock.candidate.repel) lock = {};
+    }
+
     const auto ranking = [](const Candidate& item) {
         const auto& b = item.x.edge ? item.x : item.y;
         return std::tuple(item.cost, b.kind, b.position, b.owner, b.edge, b.endpoint, item.y.position);
@@ -163,12 +168,12 @@ Rect Magnet::update(Rect raw, unsigned sizing, const MagnetOptions& options,
         const int px = error(previous_, item.x), py = error(previous_, item.y);
         const int cx = -item.dx, cy = -item.dy;
         const auto resisted = [repulsion](const Boundary& b, int prior, int current, bool held) {
-            return repulsion && b.blocking && (held || prior * b.blocking <= 0) &&
+            return b.blocking && (held || prior * b.blocking <= 0) &&
                    current * b.blocking > 0 && current * b.blocking <= repulsion;
         };
         const bool held = lock.valid && same(item, lock.candidate);
         const bool holdRepulsion = held && lock.candidate.repel;
-        const bool repel = item.cost <= repulsion &&
+        const bool repel = repulsion && item.cost <= repulsion &&
             (resisted(item.x, px, cx, holdRepulsion) || resisted(item.y, py, cy, holdRepulsion));
         const auto crossed = [](int prior, int current, unsigned edge) {
             return edge && current && (prior == 0 || side(prior) != side(current));
@@ -237,6 +242,17 @@ Rect Magnet::update(Rect raw, unsigned sizing, const MagnetOptions& options,
         shift(result, sizing, item.y.edge, item.dy);
     }
     previous_ = raw;
+    return result;
+}
+
+std::array<Guide, 2> Magnet::guides() const {
+    std::array<Guide, 2> result{};
+    for (const auto& lock : locks_) {
+        if (!lock.valid) continue;
+        const auto& c = lock.candidate;
+        if (c.dx) result[0] = {c.x.owner, c.x.kind};
+        if (c.dy) result[1] = {c.y.owner, c.y.kind};
+    }
     return result;
 }
 

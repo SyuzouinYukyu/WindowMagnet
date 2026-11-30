@@ -301,6 +301,14 @@ INT_PTR App::dialogMessage(UINT message, WPARAM w, LPARAM l) {
         case IDC_FAST:
             setControlState();
             return TRUE;
+        case IDC_DISABLE_REPULSION:
+            if (checked(dialog_, IDC_DISABLE_REPULSION) && readNumber(dialog_, controls[2]) < 0) {
+                const auto lastValid = SendDlgItemMessageW(dialog_, IDC_REPULSION_SLIDER, TBM_GETPOS, 0, 0);
+                SetDlgItemInt(dialog_, IDC_REPULSION, static_cast<UINT>(lastValid), FALSE);
+            }
+            setControlState();
+            showDistances();
+            return TRUE;
         case IDC_AUTOSTART:
             autoStartTouched_ = true;
             return TRUE;
@@ -343,6 +351,7 @@ void App::fillDialog() {
     check(dialog_, IDC_MOVE, draft_.moves);
     check(dialog_, IDC_RESIZE, draft_.resizes);
     check(dialog_, IDC_FAST, draft_.fast);
+    check(dialog_, IDC_DISABLE_REPULSION, draft_.magnet.disableRepulsion);
     SendDlgItemMessageW(dialog_, IDC_MODIFIER, CB_SETCURSEL, static_cast<WPARAM>(draft_.modifier), 0);
     const int values[]{draft_.magnet.range, draft_.magnet.attraction, draft_.magnet.repulsion, draft_.speed};
     for (size_t i = 0; i < std::size(controls); ++i) {
@@ -359,10 +368,11 @@ void App::setControlState() {
     const auto enable = [this](int id, bool value) { EnableWindow(GetDlgItem(dialog_, id), value); };
     const bool active = checked(dialog_, IDC_ENABLED);
     constexpr int dependent[]{IDC_SCREEN, IDC_OUTER, IDC_INNER, IDC_CORNERS, IDC_MOVE, IDC_RESIZE,
-        IDC_MODIFIER, IDC_MODIFIER_LABEL, IDC_FAST, IDC_DISTANCE};
+        IDC_MODIFIER, IDC_MODIFIER_LABEL, IDC_FAST, IDC_DISTANCE, IDC_DISABLE_REPULSION};
     for (const int id : dependent) enable(id, active);
     for (const auto& field : controls) {
-        const bool enabled = active && (field.edit != IDC_SPEED || checked(dialog_, IDC_FAST));
+        const bool enabled = active && (field.edit != IDC_SPEED || checked(dialog_, IDC_FAST)) &&
+            (field.edit != IDC_REPULSION || !checked(dialog_, IDC_DISABLE_REPULSION));
         enable(field.label, enabled);
         enable(field.slider, enabled);
         enable(field.edit, enabled);
@@ -372,7 +382,8 @@ void App::setControlState() {
 
 void App::showDistances() {
     const int range = readNumber(dialog_, controls[0]), attraction = readNumber(dialog_, controls[1]),
-        repulsion = readNumber(dialog_, controls[2]), speed = readNumber(dialog_, controls[3]);
+        repulsion = checked(dialog_, IDC_DISABLE_REPULSION) ? 0 : readNumber(dialog_, controls[2]),
+        speed = readNumber(dialog_, controls[3]);
     wchar_t value[128]{};
     if (range >= 0 && attraction >= 0 && repulsion >= 0 && speed >= 0) {
         swprintf_s(value, L"吸着開始 %d px    反発抵抗 %d px    高速移動 %d px/秒",
@@ -391,7 +402,8 @@ bool App::readDialog() {
         if (values[i] >= 0) continue;
         const auto edit = GetDlgItem(dialog_, field.edit);
         if (!IsWindowEnabled(edit)) {
-            values[i] = applied[i];
+            values[i] = field.edit == IDC_REPULSION && checked(dialog_, IDC_DISABLE_REPULSION)
+                ? static_cast<int>(SendDlgItemMessageW(dialog_, field.slider, TBM_GETPOS, 0, 0)) : applied[i];
             SetDlgItemInt(dialog_, field.edit, static_cast<UINT>(values[i]), FALSE);
             continue;
         }
@@ -406,7 +418,7 @@ bool App::readDialog() {
     draft_.autoStart = checked(dialog_, IDC_AUTOSTART);
     draft_.firstRun = false;
     draft_.magnet = {values[0], values[1], values[2], checked(dialog_, IDC_SCREEN),
-        checked(dialog_, IDC_OUTER), checked(dialog_, IDC_INNER), checked(dialog_, IDC_CORNERS)};
+        checked(dialog_, IDC_OUTER), checked(dialog_, IDC_INNER), checked(dialog_, IDC_CORNERS), checked(dialog_, IDC_DISABLE_REPULSION)};
     draft_.speed = values[3];
     draft_.fast = checked(dialog_, IDC_FAST);
     draft_.moves = checked(dialog_, IDC_MOVE);

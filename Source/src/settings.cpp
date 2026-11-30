@@ -148,6 +148,7 @@ public:
         m.range = getInt(L"Magnet", L"AttractionPixels", 1, 100, m.range);
         m.attraction = getInt(L"Magnet", L"AttractionForce", 0, 100, m.attraction);
         m.repulsion = getInt(L"Magnet", L"RepulsionForce", 0, 100, m.repulsion);
+        m.disableRepulsion = flag(L"Magnet", L"DisableRepulsion", m.disableRepulsion);
         settings.fast = flag(L"Magnet", L"DisableOnFastMove", settings.fast);
         settings.speed = getInt(L"Magnet", L"SpeedThreshold", 0, 100, settings.speed);
         settings.fontSizePt = getInt(L"Interface", L"FontSizePt", fontMin, fontMax, fontDefault);
@@ -177,6 +178,7 @@ public:
             {L"Magnet", L"AttractionPixels", std::to_wstring(m.range)},
             {L"Magnet", L"AttractionForce", std::to_wstring(m.attraction)},
             {L"Magnet", L"RepulsionForce", std::to_wstring(m.repulsion)},
+            {L"Magnet", L"DisableRepulsion", std::to_wstring(m.disableRepulsion)},
             {L"Magnet", L"DisableOnFastMove", std::to_wstring(settings.fast)},
             {L"Magnet", L"SpeedThreshold", std::to_wstring(settings.speed)},
             {L"Operation", L"EnableMove", std::to_wstring(settings.moves)},

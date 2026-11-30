@@ -17,6 +17,65 @@ Rect box(int x, int y = 0, int width = 80, int height = 70) {
     return {x, y, x + width, y + height};
 }
 
+void attractionOnlyTests() {
+    const std::array wall{Surface{{100, -60, 280, 160}, 1, Kind::outer}};
+    auto options = MagnetOptions{36, 100, 0, true, true, true, true};
+    for (const int configured : {0, 1, 15, 50, 100}) {
+        options.repulsion = configured;
+        options.disableRepulsion = false;
+        check("OFF uses the configured repulsion", options.effectiveRepulsion() == configured);
+        options.disableRepulsion = true;
+        check("ON bypasses repulsion and keeps its configured value",
+              options.effectiveRepulsion() == 0 && options.repulsion == configured);
+        Magnet actual, zero;
+        auto zeroOptions = options;
+        zeroOptions.repulsion = 0;
+        zeroOptions.disableRepulsion = false;
+        actual.reset(box(-25));
+        zero.reset(box(-25));
+        bool same = true;
+        for (const int x : {-16, 18, 21, 22, 35, 18, 16, 19})
+            same &= actual.update(box(x), 0, options, wall) == zero.update(box(x), 0, zeroOptions, wall);
+        check("ON produces the same rectangle sequence as zero repulsion", same);
+    }
+
+    const std::array screen{Surface{{0,-130,700,800}, 21, Kind::work}};
+    const std::array inner{Surface{{100,-150,300,220}, 22, Kind::outer}};
+    const std::array corner{Surface{{100,100,190,220}, 23, Kind::outer}};
+    Magnet replay;
+    replay.reset(box(58));
+    check("ON preserves screen attraction", replay.update(box(35), 0, options, screen) == box(0));
+    replay.reset(box(50,50,50,44));
+    check("ON preserves inner attraction", replay.update(box(70,50,50,44), 0, options, inner) == box(100,50,50,44));
+    replay.reset(box(-22,-11));
+    check("ON preserves adjacent corner attraction", replay.update(box(2,8), 0, options, corner) == box(20,30));
+    replay.reset({-35,0,55,64});
+    check("ON preserves outer attraction and fixed resize edges",
+          replay.update({-35,0,75,64}, right, options, wall) == Rect{-35,0,100,64} &&
+          replay.update({-35,0,102,64}, right, options, wall) == Rect{-35,0,102,64});
+    replay.reset(box(-25));
+    check("ON respects bypass and disabled attraction targets",
+          replay.update(box(-16), 0, options, wall, true) == box(-16) &&
+          replay.update(box(-12), 0, MagnetOptions{36,100,100,false,false,false,false,true}, wall) == box(-12));
+
+    auto outerOnly = MagnetOptions{36,0,100,false,true,false,false};
+    replay.reset(box(19));
+    check("OFF creates a repulsion hold for the test",
+          replay.update(box(21), 0, outerOnly, wall) == box(20) && replay.guides()[0].id == 1);
+    outerOnly.disableRepulsion = true;
+    outerOnly.attraction = 100;
+    check("ON discards the old repulsion hold during attraction",
+          replay.update(box(22), 0, outerOnly, wall) == box(22) && !replay.guides()[0].id);
+    outerOnly.attraction = 0;
+    check("ON with no attraction produces no coordinate correction or guide",
+          replay.update(box(24), 0, outerOnly, wall) == box(24) && !replay.guides()[0].id);
+    outerOnly.disableRepulsion = false;
+    check("OFF does not revive an old hold and restores resistance at a fresh crossing",
+          replay.update(box(25), 0, outerOnly, wall) == box(25) &&
+          replay.update(box(19), 0, outerOnly, wall) == box(19) &&
+          replay.update(box(21), 0, outerOnly, wall) == box(20));
+}
+
 void geometryTests() {
     const std::array wall{Surface{{100, -60, 280, 160}, 1, Kind::outer}};
     Magnet m;
@@ -329,6 +388,23 @@ void settingsTests(const std::filesystem::path& root) {
     check("case-insensitive first occurrence", loadSettings(path.wstring(), s) == 0 && !s.enabled && s.magnet.attraction == 100);
     check("duplicate normalize without loss of known values", saveSettings(path.wstring(), s) == 0 &&
           loadSettings(path.wstring(), s) == 0 && !s.enabled && s.magnet.attraction == 100);
+    write(path, "[Magnet]\r\nRepulsionForce=15\r\nExtra=Keep\r\n");
+    check("legacy INI defaults to OFF", loadSettings(path.wstring(), s) == 0 &&
+          !s.magnet.disableRepulsion && s.magnet.effectiveRepulsion() == 15);
+    for (const char* invalid : {"-1", "2", "bad", ""}) {
+        write(path, std::string("[Magnet]\r\nRepulsionForce=15\r\nDisableRepulsion=") + invalid + "\r\n");
+        check("invalid INI flag defaults to OFF", loadSettings(path.wstring(), s) == 0 &&
+              !s.magnet.disableRepulsion && s.magnet.effectiveRepulsion() == 15);
+    }
+    write(path, "[Magnet]\r\nExtra=Keep\r\n");
+    for (const int configured : {0, 1, 15, 50, 100}) {
+        s.magnet.repulsion = configured;
+        s.magnet.disableRepulsion = true;
+        check("ON round-trips with saved force and preserves encoding and unknown keys",
+              saveSettings(path.wstring(), s) == 0 && loadSettings(path.wstring(), s) == 0 &&
+              s.magnet.disableRepulsion && s.magnet.repulsion == configured && !s.magnet.effectiveRepulsion() &&
+              read(path).starts_with("\xef\xbb\xbf") && read(path).find("Extra=Keep") != std::string::npos);
+    }
     check("failed saves removed own temporary files", std::distance(std::filesystem::directory_iterator(folder),
           std::filesystem::directory_iterator()) == 1);
     std::filesystem::remove(path);
@@ -339,6 +415,7 @@ void settingsTests(const std::filesystem::path& root) {
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 2;
     geometryTests();
+    attractionOnlyTests();
     settingsTests(argv[1]);
     std::printf("core: pass=%u fail=%u\n", good, bad);
     return bad ? 1 : 0;

@@ -178,7 +178,7 @@ void App::tray(bool add) {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = trayCallback;
     data.hIcon = settings_.enabled ? on_ : off_;
-    wcscpy_s(data.szTip, settings_.enabled ? L"Window Magnet v1.0.2 — 有効" : L"Window Magnet v1.0.2 — 無効");
+    wcscpy_s(data.szTip, settings_.enabled ? L"Window Magnet v1.0.4 — 有効" : L"Window Magnet v1.0.4 — 無効");
     if (!add && Shell_NotifyIconW(NIM_MODIFY, &data)) return;
     trayAdded_ = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
     if (trayAdded_) {
@@ -263,11 +263,14 @@ LRESULT App::message(UINT message, WPARAM w, LPARAM l) {
         desktop_.end(reinterpret_cast<HWND>(l), static_cast<DWORD>(w));
         return 0;
     case dragLocationMessage:
-        desktop_.tick(true);
+        desktop_.tick(w, true);
         return 0;
     case WM_TIMER:
-        if (w == dragTimer) desktop_.tick();
+        desktop_.tick(w);
         return 0;
+    case WM_INPUT:
+        desktop_.rawMouse(reinterpret_cast<HRAWINPUT>(l), static_cast<DWORD>(GetMessageTime()));
+        return DefWindowProcW(sink_, message, w, l);
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
     case WM_POWERBROADCAST:

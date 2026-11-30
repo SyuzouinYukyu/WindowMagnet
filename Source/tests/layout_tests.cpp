@@ -76,7 +76,15 @@ int wmain() {
             const auto height = static_cast<int>(r.bottom - r.top);
             stages &= height >= last && IsWindow(control) && within(rect(dialog), info.rcWork);
             last = height;
-            measured &= labelsFit(dialog);
+            const auto toggle = GetDlgItem(dialog, IDC_DISABLE_REPULSION);
+            const auto toggleBounds = rect(toggle);
+            measured &= labelsFit(dialog) && IsWindow(toggle) &&
+                rect(GetDlgItem(dialog, IDC_REPULSION_SLIDER)).bottom <= toggleBounds.top &&
+                rect(GetDlgItem(dialog, IDC_REPULSION)).bottom <= toggleBounds.top &&
+                toggleBounds.bottom <= rect(GetDlgItem(dialog, IDC_DISTANCE)).top &&
+                SendMessageW(toggle, WM_GETFONT, 0, 0) != 0 &&
+                SendMessageW(toggle, WM_GETFONT, 0, 0) ==
+                    SendDlgItemMessageW(dialog, IDC_FAST, WM_GETFONT, 0, 0);
         }
         std::printf("simulated_dpi=%u max_edit_height=%d\n", dpi, last);
         check("all points fit work area and retain control identity", stages);

@@ -12,7 +12,7 @@
 
 namespace {
 unsigned passed{}, failed{}, skipped{};
-constexpr wchar_t dialogTitle[] = L"Window Magnet v1.0.2 — 設定";
+constexpr wchar_t dialogTitle[] = L"Window Magnet v1.0.4 — 設定";
 constexpr wchar_t trayPrefix[] = L"WindowMagnet.Tray.";
 constexpr UINT trayCallback = WM_APP + 1;
 std::wstring application;
@@ -202,7 +202,7 @@ bool layout(HWND dialog) {
     RECT client{};
     if (!GetWindowRect(dialog, &client)) return false;
     constexpr int ids[]{IDC_ENABLED, IDC_AUTOSTART, IDC_SCREEN, IDC_OUTER, IDC_INNER, IDC_CORNERS,
-        IDC_MOVE, IDC_RESIZE, IDC_MODIFIER, IDC_RANGE, IDC_ATTRACTION, IDC_REPULSION, IDC_SPEED,
+        IDC_MOVE, IDC_RESIZE, IDC_MODIFIER, IDC_RANGE, IDC_ATTRACTION, IDC_REPULSION, IDC_DISABLE_REPULSION, IDC_SPEED,
         IDC_EXCLUSIONS, IDC_EXE, IDC_ADD, IDC_BROWSE, IDC_REMOVE, IDC_DEFAULTS, IDOK, IDC_APPLY, IDCANCEL};
     std::vector<RECT> extents;
     for (const auto id : ids) {
@@ -336,6 +336,19 @@ HWND fontIntegration(const Process& process, HWND tray, HWND dialog) {
     return dialog;
 }
 
+bool repulsionMode(HWND dialog, bool disabled, int value, const wchar_t* resistance) {
+    wchar_t text[128]{};
+    DWORD_PTR position{};
+    const auto slider = GetDlgItem(dialog, IDC_REPULSION_SLIDER);
+    return dialog && IsDlgButtonChecked(dialog, IDC_DISABLE_REPULSION) ==
+           static_cast<UINT>(disabled ? BST_CHECKED : BST_UNCHECKED) &&
+           IsWindowEnabled(slider) == !disabled && IsWindowEnabled(GetDlgItem(dialog, IDC_REPULSION)) == !disabled &&
+           send(slider, WM_USER, 0, 0, &position) && position == static_cast<DWORD_PTR>(value) &&
+           numeric(dialog, IDC_REPULSION) == value &&
+           send(GetDlgItem(dialog, IDC_DISTANCE), WM_GETTEXT, ARRAYSIZE(text), reinterpret_cast<LPARAM>(text)) &&
+           std::wstring_view(text).find(resistance) != std::wstring_view::npos;
+}
+
 void gui(const Process& process, HWND tray, bool benchmark, bool tryAutostart) {
     const auto pid = process.info.dwProcessId;
     auto dialog = waitWindow(pid, true);
@@ -362,6 +375,33 @@ void gui(const Process& process, HWND tray, bool benchmark, bool tryAutostart) {
           numeric(dialog, IDC_REPULSION) == 15 && numeric(dialog, IDC_SPEED) == 26);
     dialog = fontIntegration(process, tray, dialog);
     if (!dialog) return;
+
+    const auto disableRepulsion = GetDlgItem(dialog, IDC_DISABLE_REPULSION);
+    check("first-run repulsion checkbox is OFF and persisted",
+          repulsionMode(dialog, false, 15, L"反発抵抗 2 px") && contains("DisableRepulsion=0"));
+    setText(dialog, IDC_REPULSION, L"50");
+    setText(dialog, IDC_REPULSION, L"101");
+    const auto beforeMode = settingBytes();
+    send(disableRepulsion, BM_CLICK);
+    check("ON restores last valid force, previews zero resistance and leaves INI intact",
+          repulsionMode(dialog, true, 50, L"反発抵抗 0 px") && settingBytes() == beforeMode);
+    send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(GetDlgItem(dialog, IDC_ATTRACTION)), TRUE);
+    send(dialog, WM_NEXTDLGCTL);
+    check("Tab skips the disabled repulsion controls",
+          GetGUIThreadInfo(thread, &focus) && focus.hwndFocus == disableRepulsion);
+    if (GetForegroundWindow() == dialog) {
+        const auto points = fontPoints(dialog);
+        wheelFont(dialog, -120);
+        check("font preview preserves the checkbox and saved-force preview",
+              fontPoints(dialog) == points - 1 && repulsionMode(dialog, true, 50, L"反発抵抗 0 px"));
+        wheelFont(dialog, 120);
+    } else skip("repulsion checkbox font preview needs foreground");
+    click(dialog, IDC_APPLY);
+    check("Apply saves ON with the last valid force", waitSetting("DisableRepulsion=1") && contains("RepulsionForce=50"));
+    send(disableRepulsion, BM_CLICK);
+    check("OFF instantly restores the configured resistance", repulsionMode(dialog, false, 50, L"反発抵抗 8 px"));
+    click(dialog, IDC_APPLY);
+    check("Apply saves OFF with the same force", waitSetting("DisableRepulsion=0") && contains("RepulsionForce=50"));
 
     const auto speedEdit = GetDlgItem(dialog, IDC_SPEED);
     const auto fastToggle = GetDlgItem(dialog, IDC_FAST);
@@ -404,6 +444,8 @@ void gui(const Process& process, HWND tray, bool benchmark, bool tryAutostart) {
         PostMessageW(popup, WM_COMMAND, IDOK, 0);
     } else check("invalid number shows validation", false);
     setText(dialog, IDC_ATTRACTION, L"22");
+    send(disableRepulsion, BM_CLICK);
+    check("preview ON can be canceled without writing", contains("DisableRepulsion=0"));
     click(dialog, IDCANCEL);
     check("Cancel discards pending edit", waitClosed(dialog) && contains("AttractionForce=43"));
 
@@ -431,14 +473,19 @@ void gui(const Process& process, HWND tray, bool benchmark, bool tryAutostart) {
     check("selected exclusion removed", waitSetting("Count=0") && !contains("Exe1="));
 
     setText(dialog, IDC_ATTRACTION, L"61");
+    const auto modeButton = GetDlgItem(dialog, IDC_DISABLE_REPULSION);
+    send(modeButton, BM_CLICK);
     PostMessageW(dialog, WM_CLOSE, 0, 0);
     check("window close discards pending edit", waitClosed(dialog) && contains("AttractionForce=43"));
+    check("window close discards pending repulsion mode", contains("DisableRepulsion=0"));
     PostMessageW(tray, trayCallback, 0, WM_LBUTTONDBLCLK);
     dialog = waitWindow(pid, true);
     check("tray double-click handler reopens", dialog != nullptr);
     if (!dialog) return;
+    send(GetDlgItem(dialog, IDC_DISABLE_REPULSION), BM_CLICK);
     click(dialog, IDC_DEFAULTS);
     Sleep(80);
+    check("factory defaults reset the repulsion checkbox", repulsionMode(dialog, false, 15, L"反発抵抗 2 px"));
     check("reset updates edit values and 11 pt preview before saving", numeric(dialog, IDC_ATTRACTION) == 75 &&
           contains("AttractionForce=43") && fontPoints(dialog) == 11);
     if (tryAutostart) autostart(dialog);
@@ -454,23 +501,46 @@ void gui(const Process& process, HWND tray, bool benchmark, bool tryAutostart) {
     } else skip("set temporary test INI read-only");
     if (GetForegroundWindow() == dialog) wheelFont(dialog, 120);
     const int chosenFont = fontPoints(dialog);
+    send(GetDlgItem(dialog, IDC_DISABLE_REPULSION), BM_CLICK);
+    check("ON preserves a valid edit immediately before OK", repulsionMode(dialog, true, 10, L"反発抵抗 0 px"));
     click(dialog, IDOK);
     check("font OK writes applied choice", waitSetting("FontSizePt=" + std::to_string(chosenFont)));
     check("OK commits and closes", waitClosed(dialog) && contains("AttractionForce=75") && contains("RepulsionForce=10"));
+    check("OK persists the checkbox", contains("DisableRepulsion=1"));
     measure(process, benchmark);
 }
 }
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 4) return 2;
-    bool benchmark = false, tryAutostart = false, migration = false;
+    bool benchmark = false, tryAutostart = false, migration = false, copiedIni = false;
     for (int i = 2; i < argc; ++i) {
         benchmark |= std::wstring_view(argv[i]) == L"--measure";
         tryAutostart |= std::wstring_view(argv[i]) == L"--autostart";
         migration |= std::wstring_view(argv[i]) == L"--migration";
+        copiedIni |= std::wstring_view(argv[i]) == L"--copied-ini";
     }
     application = std::filesystem::absolute(argv[1]).wstring();
     ini = std::filesystem::path(application).parent_path() / "Window_Magnet.ini";
+    if (copiedIni) {
+        const auto before = settingBytes();
+        if (before.empty()) return 2;
+        Process app;
+        if (!app.start()) return 2;
+        const auto tray = waitWindow(app.info.dwProcessId);
+        check("copied INI starts resident without first-run dialog", tray && !find(app.info.dwProcessId, true));
+        if (tray) PostMessageW(tray, trayCallback, 0, WM_LBUTTONDBLCLK);
+        const auto dialog = waitWindow(app.info.dwProcessId, true);
+        check("copied INI font and attraction options are restored", dialog && fontPoints(dialog) == 13 &&
+            IsDlgButtonChecked(dialog, IDC_SCREEN) == BST_CHECKED &&
+            IsDlgButtonChecked(dialog, IDC_OUTER) == BST_CHECKED &&
+            IsDlgButtonChecked(dialog, IDC_INNER) == BST_CHECKED &&
+            IsDlgButtonChecked(dialog, IDC_CORNERS) == BST_CHECKED);
+        check("copied INI process exits cleanly", stop(app, tray));
+        check("copied INI bytes survive startup and exit", settingBytes() == before);
+        std::printf("copied_ini: pass=%u fail=%u skip=%u\n", passed, failed, skipped);
+        return failed ? 1 : 0;
+    }
     if (migration) {
         const auto before = settingBytes();
         if (before.empty()) return 2;
@@ -508,6 +578,8 @@ int wmain(int argc, wchar_t** argv) {
             const auto dialog = waitWindow(second.info.dwProcessId, true);
             check("restarted settings restore saved point size", dialog && fontPoints(dialog) >= 9 &&
                   contains("FontSizePt=" + std::to_string(fontPoints(dialog))));
+            check("restart restores ON, disabled controls and resistance display",
+                  repulsionMode(dialog, true, 10, L"反発抵抗 0 px"));
         }
         check("resident also exits cleanly", stop(second, secondTray));
     } else check("restart with saved settings", false);
